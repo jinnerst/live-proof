@@ -15,9 +15,9 @@
     display: flex; flex-direction: column; overflow: hidden;
     -webkit-text-size-adjust: 100%;
   }
-  body.dark  { --bg:#121212; --fg:#e9e6df; --bar:#1d1d1d; --line:#333; --mute:#8a8780; --cur:rgba(255,210,60,.30); }
-  body.sepia { --bg:#f4ecd8; --fg:#3b3226; --bar:#e8dcc0; --line:#cbbd9c; --mute:#7d705b; --cur:rgba(230,170,0,.30); }
-  body.light { --bg:#ffffff; --fg:#1b1b1b; --bar:#f1f1f1; --line:#d6d6d6; --mute:#777; --cur:rgba(255,200,0,.35); }
+  body.dark  { --bg:#121212; --fg:#e9e6df; --bar:#1d1d1d; --line:#333; --mute:#8a8780; --cur:rgba(90,150,255,.38); }
+  body.sepia { --bg:#f4ecd8; --fg:#3b3226; --bar:#e8dcc0; --line:#cbbd9c; --mute:#7d705b; --cur:rgba(60,110,220,.25); }
+  body.light { --bg:#ffffff; --fg:#1b1b1b; --bar:#f1f1f1; --line:#d6d6d6; --mute:#777; --cur:rgba(60,120,255,.25); }
   body { background: var(--bg); color: var(--fg); }
 
   header {
@@ -51,12 +51,12 @@
   #text span { border-radius: 4px; transition: opacity .25s; }
   #text span.read { opacity: .45; }
   #text span.cur { background: var(--cur); opacity: 1; }
-  #text span.f-repeat { background: rgba(230,60,60,.40); opacity: 1; }
+  #text span.f-repeat { background: rgba(255,214,0,.75); color: #1b1b1b; opacity: 1; }
   #text span.f-seam { background: rgba(255,165,0,.35); box-shadow: inset 4px 0 0 #ff9f00; opacity: 1; }
   #text span.f-punch { box-shadow: inset 3px 0 0 #7d8fa8; }
-  #text span.f-misread { background: rgba(80,140,255,.38); opacity: 1; }
-  #text span.f-skip { text-decoration: underline wavy #4f8cff; text-decoration-thickness: 2px; text-underline-offset: 6px; opacity: 1; }
-  #text span.f-added { box-shadow: inset 5px 0 0 #4f8cff; opacity: 1; }
+  #text span.f-misread { background: rgba(230,50,50,.50); opacity: 1; }
+  #text span.f-skip { text-decoration: underline wavy #e74c3c; text-decoration-thickness: 2px; text-underline-offset: 6px; opacity: 1; }
+  #text span.f-added { box-shadow: inset 5px 0 0 #e74c3c; opacity: 1; }
   #text span.flash { outline: 3px solid #ff9f00; }
   .empty { font-family: -apple-system, sans-serif; font-size: 18px; line-height: 1.5; color: var(--mute); max-width: 34em; }
   .empty b { color: var(--fg); }
@@ -83,10 +83,10 @@
   .pfoot { display: flex; gap: 8px; padding: 10px 14px; border-top: 1px solid var(--line); flex-wrap: wrap; align-items: center; }
   .flag { display: flex; gap: 10px; align-items: flex-start; padding: 10px 4px; border-bottom: 1px solid var(--line); }
   .flag .dot { width: 12px; height: 12px; border-radius: 50%; margin-top: 5px; flex: none; }
-  .flag.repeat .dot { background: #e74c3c; }
+  .flag.repeat .dot { background: #f5c400; }
   .flag.seam .dot { background: #ff9f00; }
   .flag.punch .dot { background: #7d8fa8; }
-  .flag.misread .dot, .flag.skip .dot, .flag.added .dot { background: #4f8cff; }
+  .flag.misread .dot, .flag.skip .dot, .flag.added .dot { background: #e74c3c; }
   .flag .body { flex: 1; cursor: pointer; }
   .flag .kind { font-size: 13px; color: var(--mute); }
   .flag .txt { font-family: Georgia, serif; font-size: 17px; margin-top: 2px; }
@@ -124,8 +124,8 @@
   <div id="text">
     <div class="empty">
       <p><b>Live Proof</b> follows along while you read and quietly flags:</p>
-      <p>🔵 <b>Misreads</b>: a word you said differently, skipped, or added.<br>
-         🔴 <b>Repeats</b>: words you said twice without stopping.<br>
+      <p>🔴 <b>Misreads</b>: a word you said differently, skipped, or added.<br>
+         🟡 <b>Repeats</b>: words you said twice without stopping.<br>
          🟠 <b>Seams to check</b>: punch-ins that restarted in the middle of a phrase.</p>
       <p>Tap <b>Open script</b> to load a PDF or Word file. Tap any word to tell it where you're starting, or type a few words into <b>Find text</b>. Then tap <b>Start</b>.</p>
     </div>
