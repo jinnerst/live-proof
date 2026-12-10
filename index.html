@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Live Proof">
+<title>Live Proof</title>
+<style>
+  :root{
+    --bg:#121417; --panel:#1c1f24; --ink:#e9e6df; --dim:#8b8f96; --read:#b9b5ad;
+    --line:#2a2e35; --cur:#3b6fd6; --rep:#e8892b; --skip:#d6455b; --punch:#5aa6a0; --ok:#3aa76d;
+    --size:26px; --lh:1.65;
+  }
+  body.light{
+    --bg:#faf8f3; --panel:#ffffff; --ink:#1d1d1f; --dim:#777; --read:#5e5b56;
+    --line:#e3dfd6; --cur:#2457c5;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,system-ui,sans-serif;-webkit-text-size-adjust:100%}
+  button{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;cursor:pointer}
+  button:active{opacity:.7}
+  #bar{position:sticky;top:0;z-index:5;display:flex;gap:10px;align-items:center;padding:10px 14px;padding-top:max(10px,env(safe-area-inset-top));background:var(--bg);border-bottom:1px solid var(--line)}
+  #status{flex:1;color:var(--dim);font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  #btnListen.go{background:#1f6f43;border-color:#1f6f43;color:#fff;font-weight:600}
+  #btnListen.stop{background:#8c2433;border-color:#8c2433;color:#fff;font-weight:600}
+  #flagCount{display:inline-block;min-width:1.6em;padding:0 6px;border-radius:9px;background:var(--rep);color:#000;text-align:center}
+  #banner{position:sticky;top:62px;z-index:4;margin:0;padding:14px 18px;background:var(--rep);color:#111;font-size:20px;font-weight:600}
+  #banner.punch{background:var(--punch)}
+  #script{max-width:900px;margin:0 auto;padding:24px 28px 60vh;font-family:Georgia,"Iowan Old Style",serif;font-size:var(--size);line-height:var(--lh)}
+  #script p{margin:0 0 .9em}
+  .w{border-radius:4px;padding:0 1px}
+  .w.read{color:var(--read)}
+  .w.cur{background:var(--cur);color:#fff}
+  .w.rep{background:var(--rep);color:#111}
+  .w.skip{text-decoration:underline wavy var(--skip);text-underline-offset:5px}
+  .w.punchmark{box-shadow:inset 3px 0 0 var(--punch)}
+  .empty{color:var(--dim);text-align:center;margin-top:20vh;font-family:-apple-system,system-ui,sans-serif;font-size:20px}
+  .panel{position:fixed;inset:0;z-index:10;background:rgba(0,0,0,.55);display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;overflow:auto}
+  .panel[hidden]{display:none}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;width:100%;max-width:720px;padding:20px}
+  .card h2{margin:0 0 12px;font-size:22px}
+  textarea{width:100%;height:40vh;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;font:16px/1.5 Georgia,serif}
+  .row{display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;align-items:center}
+  .filebtn{position:relative;overflow:hidden;display:inline-block;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+  .filebtn input{position:absolute;inset:0;opacity:0}
+  .hint{color:var(--dim);font-size:14px;line-height:1.5}
+  .setting{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+  .setting:last-of-type{border-bottom:0}
+  .setting small{display:block;color:var(--dim)}
+  input[type=range]{width:180px}
+  input[type=checkbox]{width:24px;height:24px}
+  #flagList{list-style:none;margin:0;padding:0;max-height:60vh;overflow:auto}
+  #flagList li{display:flex;gap:12px;align-items:flex-start;padding:12px 4px;border-bottom:1px solid var(--line)}
+  #flagList li.done{opacity:.45}
+  .tag{flex:none;font-size:12px;font-weight:700;padding:3px 8px;border-radius:6px;color:#111;margin-top:3px}
+  .tag.repeat{background:var(--rep)} .tag.skip{background:var(--skip);color:#fff} .tag.punch{background:var(--punch)}
+  .ftxt{flex:1;cursor:pointer}
+  .ftxt small{display:block;color:var(--dim)}
+  #toast{position:fixed;left:50%;bottom:30px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);padding:12px 18px;border-radius:12px;z-index:20;font-size:16px}
+  #toast[hidden]{display:none}
+</style>
+</head>
+<body>
+<header id="bar">
+  <button id="btnLoad">Script</button>
+  <button id="btnListen" class="go">● Start</button>
+  <span id="status">Not listening</span>
+  <button id="btnFlags">Flags <b id="flagCount">0</b></button>
+  <button id="btnSettings" aria-label="Settings">⚙︎</button>
+</header>
+<div id="banner" hidden></div>
+<main id="script"><div class="empty">Tap <b>Script</b> to load a chapter.</div></main>
+
+<section id="loadPanel" class="panel" hidden><div class="card">
+  <h2>Load a chapter</h2>
+  <textarea id="pasteBox" placeholder="Paste the chapter text here…"></textarea>
+  <div class="row">
+    <button id="btnUsePaste">Use pasted text</button>
+    <label class="filebtn">Open a file (PDF, Word, or text)<input type="file" id="fileIn" accept=".pdf,.docx,.txt,.md,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"></label>
+    <span style="flex:1"></span>
+    <button class="close">Cancel</button>
+  </div>
+  <p class="hint">One chapter at a time works best. Loading a new chapter clears the old flags, so copy them first if you need them.<br>
+  Tip: tap any word in the script to tell Live Proof “I'm starting here.”</p>
+</div></section>
+
+<section id="flagsPanel" class="panel" hidden><div class="card">
+  <h2>Flags for this chapter</h2>
+  <ul id="flagList"></ul>
+  <div class="row">
+    <button id="btnCopyFlags">Copy list</button>
+    <button id="btnClearFlags">Clear all</button>
+    <button id="btnResetRead">Reset read marks</button>
+    <span style="flex:1"></span>
+    <button class="close">Done</button>
+  </div>
+  <p class="hint"><b style="color:var(--rep)">Repeat</b> = you re-read words without stopping, so they're probably still in the recording.<br>
+  <b style="color:var(--punch)">Punch</b> = you stopped and started again. Worth a quick listen to the edit point.<br>
+  <b style="color:var(--skip)">Skip</b> = words that may have been missed (only if turned on in settings).<br>
+  Tap a flag to jump to it. Tap ✓ once you've checked it.</p>
+</div></section>
+
+<section id="settingsPanel" class="panel" hidden><div class="card">
+  <h2>Settings</h2>
+  <div class="setting"><div>Text size</div><input type="range" id="setSize" min="18" max="44" step="1"></div>
+  <div class="setting"><div>Line spacing</div><input type="range" id="setLh" min="1.3" max="2.2" step="0.05"></div>
+  <div class="setting"><div>Light theme</div><input type="checkbox" id="setLight"></div>
+  <div class="setting"><div>Auto-scroll with my voice</div><input type="checkbox" id="setFollow"></div>
+  <div class="setting"><div>Pause that counts as a punch-in: <b id="pauseVal"></b><small>Re-reads after a shorter pause get flagged as repeats.</small></div><input type="range" id="setPause" min="1" max="8" step="0.5"></div>
+  <div class="setting"><div>List punch-ins for review<small>Adds each stop-and-restart to the flag list.</small></div><input type="checkbox" id="setPunch"></div>
+  <div class="setting"><div>Flag skipped words (experimental)<small>Speech recognition mishears words, so expect false alarms.</small></div><input type="checkbox" id="setSkip"></div>
+  <div class="row"><span style="flex:1"></span><button class="close">Done</button></div>
+</div></section>
+
+<div id="toast" hidden></div>
+
+<script>
+/* ===== ENGINE START (matching logic, no page code) ===== */
+var Engine = (function(){
+  var NUMWORDS = new Set("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty thirty forty fifty sixty seventy eighty ninety hundred thousand million billion and oh first second third fourth fifth sixth seventh eighth ninth tenth".split(" "));
+  function norm(w){
+    return String(w).toLowerCase().replace(/[‘’ʼ`]/g,"'")
+      .replace(/[^a-z0-9'À-ɏ]/g,"").replace(/^'+|'+$/g,"");
+  }
+  function splitWords(s){
+    var out=[]; String(s).split(/[\s\-–—\/]+/).forEach(function(p){var n=norm(p); if(n) out.push(n);});
+    return out;
+  }
+  function lev(a,b){
+    if(Math.abs(a.length-b.length)>2) return 9;
+    var prev=[],cur,i,j; for(j=0;j<=b.length;j++) prev[j]=j;
+    for(i=1;i<=a.length;i++){cur=[i];for(j=1;j<=b.length;j++){cur[j]=Math.min(prev[j]+1,cur[j-1]+1,prev[j-1]+(a[i-1]===b[j-1]?0:1));}prev=cur;}
+    return prev[b.length];
+  }
+  var hasDigit=function(s){return /\d/.test(s);};
+  function same(a,b){
+    if(!a||!b) return false;
+    if(a===b) return true;
+    var da=hasDigit(a), db=hasDigit(b);
+    if(da!==db) return NUMWORDS.has(da?b:a);
+    if(da&&db) return false;
+    var sa=a.replace(/'s$|s$|'$/,""), sb=b.replace(/'s$|s$|'$/,"");
+    if(sa===sb) return true;
+    if(a.replace(/'/g,"")===b.replace(/'/g,"")) return true;
+    var m=Math.min(a.length,b.length);
+    if(m>=5 && lev(a,b)<=1) return true;
+    if(m>=8 && lev(a,b)<=2) return true;
+    return false;
+  }
+
+  // tokens: array of normalised script words. emit(event) gets
+  // {type:'place', idx} | {type:'repeat', from, to, at} | {type:'punch', from, at} | {type:'skip', from, to}
+  function Tracker(tokens, opts, emit){
+    this.T=tokens; this.opts=opts||{}; this.emit=emit||function(){};
+    this.last=-1; this.lastTime=null; this.pending=[];
+  }
+  Tracker.prototype.setPosition=function(i){ this.last=i-1; this.pending=[]; this.lastTime=null; };
+  Tracker.prototype.word=function(raw,time){
+    var n=norm(raw); if(!n) return;
+    var T=this.T, L=this.last;
+    // a spoken-out number ("nineteen eighty four") after a digit token: absorb
+    if(this.pending.length===0 && L>=0 && hasDigit(T[L]) && NUMWORDS.has(n)) { this.lastTime=time; return; }
+    this.pending.push({n:n,t:time});
+    if(this.pending.length===1 && L+1<T.length && same(n,T[L+1])){ this._place(L+1,1); return; }
+    this._search();
+  };
+  Tracker.prototype._search=function(){
+    var P=this.pending, m=P.length, T=this.T, L=this.last;
+    if(m<2) return;
+    var lo, hi;
+    if(L<0){ lo=0; hi=Math.min(T.length-1,400); }
+    else { lo=Math.max(0,L-60); hi=Math.min(T.length-1,L+40); }
+    var best=null;
+    for(var c=lo;c<=hi;c++){
+      var r=0; while(r<m && c-r>=0 && same(P[m-1-r].n,T[c-r])) r++;
+      if(r<2) continue;
+      var start=c-r+1;
+      var dist = start>=L+1 ? (start-(L+1)) : (L+1-start)*1.5;
+      var score=Math.min(r,5)*10 - dist*0.2;
+      if(!best || score>best.score) best={c:c,r:r,start:start,score:score,dist:dist};
+    }
+    if(best && L>=0 && best.r<3 && Math.abs(best.start-(L+1))>12) best=null; // weak evidence for a big jump
+    if(!best){ if(m>6) P.shift(); return; }
+    this._place(best.c,best.r);
+  };
+  Tracker.prototype._place=function(c,r){
+    var P=this.pending, L=this.last, start=c-r+1;
+    var firstT=P[0].t, lastT=P[P.length-1].t;
+    var gap = this.lastTime==null ? Infinity : (firstT-this.lastTime)/1000;
+    if(L>=0 && start<=L){
+      if(gap < (this.opts.pauseSec||3)) this.emit({type:'repeat', from:start, to:L, at:lastT});
+      else this.emit({type:'punch', from:start, to:L, at:firstT});
+    } else if(L>=0 && start>L+1){
+      var n=start-L-1;
+      if(n<=8 && gap < (this.opts.pauseSec||3)) this.emit({type:'skip', from:L+1, to:start-1, at:lastT});
+    }
+    for(var i=start;i<=c;i++) this.emit({type:'place', idx:i});
+    this.last=c; this.lastTime=lastT; this.pending=[];
+  };
+  return {norm:norm, splitWords:splitWords, same:same, Tracker:Tracker};
+})();
+/* ===== ENGINE END ===== */
+
+(function(){
+  var $=function(id){return document.getElementById(id);};
+  var STORE='liveproof.v1';
+  var state={ text:'', flags:[], pos:-1, settings:{size:26,lh:1.65,light:false,follow:true,pause:3,punch:true,skip:false} };
+  var spans=[], tokSpan=[], tokens=[], tracker=null, curSpan=null;
+
+  function save(){ try{ localStorage.setItem(STORE, JSON.stringify(state)); }catch(e){} }
+  function load(){ try{ var s=JSON.parse(localStorage.getItem(STORE)||'null'); if(s){ state.text=s.text||''; state.flags=s.flags||[]; state.pos=s.pos==null?-1:s.pos; Object.assign(state.settings,s.settings||{}); } }catch(e){} }
+
+  function toast(msg){ var t=$('toast'); t.textContent=msg; t.hidden=false; clearTimeout(toast._t); toast._t=setTimeout(function(){t.hidden=true;},2200); }
+
+  /* ---------- settings ---------- */
+  function applySettings(){
+    var s=state.settings, r=document.documentElement.style;
+    r.setProperty('--size', s.size+'px'); r.setProperty('--lh', s.lh);
+    document.body.classList.toggle('light', !!s.light);
+    $('setSize').value=s.size; $('setLh').value=s.lh; $('setLight').checked=s.light; $('setFollow').checked=s.follow;
+    $('setPause').value=s.pause; $('pauseVal').textContent=s.pause+' sec'; $('setPunch').checked=s.punch; $('setSkip').checked=s.skip;
+    if(tracker) tracker.opts.pauseSec=s.pause;
+  }
+  [['setSize','size',Number],['setLh','lh',Number],['setPause','pause',Number]].forEach(function(a){
+    $(a[0]).addEventListener('input',function(e){ state.settings[a[1]]=a[2](e.target.value); applySettings(); save(); });
+  });
+  [['setLight','light'],['setFollow','follow'],['setPunch','punch'],['setSkip','skip']].forEach(function(a){
+    $(a[0]).addEventListener('change',function(e){ state.settings[a[1]]=e.target.checked; applySettings(); save(); });
+  });
+
+  /* ---------- panels ---------- */
+  function openPanel(id){ $(id).hidden=false; }
+  document.querySelectorAll('.panel').forEach(function(p){
+    p.addEventListener('click',function(e){ if(e.target===p || e.target.classList.contains('close')) p.hidden=true; });
+  });
+  $('btnLoad').onclick=function(){ openPanel('loadPanel'); };
+  $('btnSettings').onclick=function(){ openPanel('settingsPanel'); };
+  $('btnFlags').onclick=function(){ renderFlags(); openPanel('flagsPanel'); };
+
+  /* ---------- script rendering ---------- */
+  function paragraphsFrom(text){
+    text=String(text).replace(/\r/g,'');
+    var paras = /\n\s*\n/.test(text) ? text.split(/\n\s*\n/) : text.split(/\n/);
+    return paras.map(function(p){return p.replace(/\s+/g,' ').trim();}).filter(Boolean);
+  }
+  function render(){
+    var main=$('script'); main.innerHTML=''; spans=[]; tokSpan=[]; tokens=[]; curSpan=null;
+    if(!state.text){ main.innerHTML='<div class="empty">Tap <b>Script</b> to load a chapter.</div>'; tracker=null; return; }
+    var frag=document.createDocumentFragment();
+    paragraphsFrom(state.text).forEach(function(p){
+      var el=document.createElement('p');
+      p.split(' ').forEach(function(word,i){
+        if(i) el.appendChild(document.createTextNode(' '));
+        var sp=document.createElement('span'); sp.className='w'; sp.textContent=word;
+        var si=spans.length; sp.dataset.i=si; spans.push(sp);
+        var toks=Engine.splitWords(word);
+        sp.dataset.t = toks.length ? tokens.length : (tokens.length? tokens.length-1 : 0);
+        toks.forEach(function(t){ tokens.push(t); tokSpan.push(si); });
+        el.appendChild(sp);
+      });
+      frag.appendChild(el);
+    });
+    main.appendChild(frag);
+    tracker=new Engine.Tracker(tokens,{pauseSec:state.settings.pause},onEvent);
+    // restore marks
+    state.flags.forEach(markFlag);
+    if(state.pos>=0){ for(var i=0;i<=state.pos && i<tokSpan.length;i++) spans[tokSpan[i]].classList.add('read'); tracker.setPosition(state.pos+1); setCur(state.pos,false); }
+    updateCount();
+  }
+  $('script').addEventListener('click',function(e){
+    var sp=e.target.closest('.w'); if(!sp||!tracker) return;
+    var t=Number(sp.dataset.t);
+    tracker.setPosition(t);
+    for(var i=0;i<spans.length;i++) spans[i].classList.toggle('read', Number(spans[i].dataset.t)<t && spans[i].dataset.t!==undefined && i<Number(sp.dataset.i));
+    state.pos=t-1; setCur(t,false); save();
+    toast('Following from “'+sp.textContent+'”');
+  });
+
+  function setCur(tokIdx,scroll){
+    if(curSpan) curSpan.classList.remove('cur');
+    var sp=spans[tokSpan[Math.max(0,Math.min(tokIdx,tokSpan.length-1))]]; if(!sp) return;
+    sp.classList.add('cur'); curSpan=sp;
+    if(scroll!==false && state.settings.follow){
+      var r=sp.getBoundingClientRect(), h=window.innerHeight;
+      if(r.top<h*0.18 || r.top>h*0.55) window.scrollTo({top:window.scrollY+r.top-h*0.33, behavior:'smooth'});
+    }
+  }
+  function textRange(from,to){ var seen={},out=[]; for(var i=from;i<=to;i++){ var s=tokSpan[i]; if(s!=null && !seen[s]){ seen[s]=1; out.push(spans[s].textContent); } } return out.join(' '); }
+  function markFlag(f){
+    for(var i=f.from;i<=f.to;i++){ var sp=spans[tokSpan[i]]; if(!sp) continue;
+      if(f.type==='repeat') sp.classList.toggle('rep',!f.done);
+      if(f.type==='skip') sp.classList.toggle('skip',!f.done);
+    }
+    if(f.type==='punch'){ var p=spans[tokSpan[f.from]]; if(p) p.classList.toggle('punchmark',!f.done); }
+  }
+
+  /* ---------- events from the tracker ---------- */
+  var bannerTimer;
+  function banner(msg,cls){ var b=$('banner'); b.textContent=msg; b.className=cls||''; b.hidden=false; clearTimeout(bannerTimer); bannerTimer=setTimeout(function(){b.hidden=true;},7000); }
+  function onEvent(ev){
+    if(ev.type==='place'){ spans[tokSpan[ev.idx]].classList.add('read'); setCur(ev.idx); state.pos=ev.idx; saveSoon(); return; }
+    if(ev.type==='punch' && !state.settings.punch) return;
+    if(ev.type==='skip' && !state.settings.skip) return;
+    var f={id:Date.now()+Math.random(), type:ev.type, from:ev.from, to:ev.to, text:textRange(ev.from,ev.to), time:ev.at, done:false};
+    if(ev.type==='punch') f.text=textRange(ev.from,Math.min(ev.from+5,tokens.length-1));
+    state.flags.push(f); markFlag(f); updateCount(); saveSoon();
+    if(ev.type==='repeat') banner('Repeat: “'+f.text+'” — punch it in');
+  }
+  var saveT; function saveSoon(){ clearTimeout(saveT); saveT=setTimeout(save,800); }
+  function updateCount(){ $('flagCount').textContent=state.flags.filter(function(f){return !f.done && f.type!=='punch';}).length; }
+
+  function fmtTime(t){ if(!t) return ''; var d=new Date(t); return d.toLocaleTimeString([], {hour:'numeric',minute:'2-digit',second:'2-digit'}); }
+  var LABEL={repeat:'REPEAT',punch:'PUNCH',skip:'SKIP'};
+  function renderFlags(){
+    var ul=$('flagList'); ul.innerHTML='';
+    if(!state.flags.length){ ul.innerHTML='<li class="hint">No flags yet.</li>'; return; }
+    state.flags.forEach(function(f){
+      var li=document.createElement('li'); if(f.done) li.className='done';
+      li.innerHTML='<span class="tag '+f.type+'">'+LABEL[f.type]+'</span><span class="ftxt"></span><button>✓</button>';
+      var tx=li.querySelector('.ftxt'); tx.textContent=(f.type==='punch'?'Restarted at “'+f.text+'…”':'“'+f.text+'”');
+      var sm=document.createElement('small'); sm.textContent=fmtTime(f.time); tx.appendChild(sm);
+      tx.onclick=function(){ $('flagsPanel').hidden=true; var sp=spans[tokSpan[f.from]]; if(sp){ sp.scrollIntoView({block:'center'}); } };
+      li.querySelector('button').onclick=function(){ f.done=!f.done; markFlag(f); li.classList.toggle('done',f.done); updateCount(); save(); };
+      ul.appendChild(li);
+    });
+  }
+  $('btnCopyFlags').onclick=function(){
+    var lines=state.flags.map(function(f){ return (f.done?'[x] ':'[ ] ')+LABEL[f.type]+'  '+fmtTime(f.time)+'  '+(f.type==='punch'?'restarted at “'+f.text+'…”':'“'+f.text+'”'); });
+    var txt=lines.join('\n')||'No flags.';
+    (navigator.clipboard? navigator.clipboard.writeText(txt) : Promise.reject()).then(function(){toast('Copied');},function(){ prompt('Copy this:',txt); });
+  };
+  $('btnClearFlags').onclick=function(){ if(!confirm('Clear every flag for this chapter?')) return; state.flags.forEach(function(f){f.done=true;markFlag(f);}); state.flags=[]; renderFlags(); updateCount(); save(); };
+  $('btnResetRead').onclick=function(){ spans.forEach(function(s){s.classList.remove('read');}); state.pos=-1; if(tracker) tracker.setPosition(0); setCur(0,false); save(); toast('Read marks cleared'); };
+
+  /* ---------- loading files ---------- */
+  function useText(t){
+    if(!t || !t.trim()){ toast('No text found'); return; }
+    if(state.text && state.flags.length && !confirm('Load this chapter? Flags from the current one will be cleared.')) return;
+    state.text=t; state.flags=[]; state.pos=-1; save(); render(); $('loadPanel').hidden=true; window.scrollTo(0,0);
+    toast('Loaded '+tokens.length.toLocaleString()+' words. Tap Start when ready.');
+  }
+  $('btnUsePaste').onclick=function(){ useText($('pasteBox').value); };
+  function loadScript(src){ return new Promise(function(res,rej){ var s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=function(){rej(new Error('Could not load '+src));}; document.head.appendChild(s); }); }
+  $('fileIn').addEventListener('change',function(e){
+    var f=e.target.files[0]; e.target.value=''; if(!f) return;
+    var name=f.name.toLowerCase(); toast('Reading '+f.name+'…');
+    var p;
+    if(name.endsWith('.docx')) p=readDocx(f);
+    else if(name.endsWith('.pdf')) p=readPdf(f);
+    else p=f.text();
+    p.then(useText).catch(function(err){ alert('Sorry, that file could not be read.\n'+err.message); });
+  });
+  function readDocx(f){
+    return loadScript('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js')
+      .then(function(){ return f.arrayBuffer(); })
+      .then(function(buf){ return mammoth.extractRawText({arrayBuffer:buf}); })
+      .then(function(r){ return r.value; });
+  }
+  function readPdf(f){
+    var base='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+    return loadScript(base+'pdf.min.js').then(function(){
+      pdfjsLib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.js';
+      return f.arrayBuffer();
+    }).then(function(buf){ return pdfjsLib.getDocument({data:buf}).promise; })
+    .then(function(pdf){
+      var pages=[]; for(var i=1;i<=pdf.numPages;i++) pages.push(pdf.getPage(i).then(function(pg){return pg.getTextContent();}));
+      return Promise.all(pages);
+    }).then(function(contents){
+      var lines=[];
+      contents.forEach(function(c){
+        var line='';
+        c.items.forEach(function(it){ line+=it.str; if(it.hasEOL){ lines.push(line); line=''; } });
+        if(line) lines.push(line);
+      });
+      lines=lines.map(function(l){return l.replace(/\s+/g,' ').trim();}).filter(function(l){ return l && !/^\d{1,4}$/.test(l); });
+      var lens=lines.map(function(l){return l.length;}).sort(function(a,b){return a-b;});
+      var median=lens[Math.floor(lens.length/2)]||60;
+      var out='';
+      lines.forEach(function(l,i){
+        if(out.endsWith('-') && /^[a-z]/.test(l)) out=out.slice(0,-1)+l;
+        else out+=(out && !out.endsWith('\n\n') ? ' ' : '')+l;
+        if(l.length < median*0.7 && /[.!?"”’:]$/.test(l)) out+='\n\n';
+      });
+      return out;
+    });
+  }
+
+  /* ---------- listening ---------- */
+  var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  var rec=null, listening=false, sessWords=[], sessTimes=[], processed=0, flushT=null, wakeLock=null;
+  function setStatus(t){ $('status').textContent=t; }
+  function resetSession(){ sessWords=[]; sessTimes=[]; processed=0; }
+  function feed(upTo){
+    upTo=Math.min(upTo,sessWords.length);
+    for(var i=processed;i<upTo;i++) tracker.word(sessWords[i], sessTimes[i]);
+    if(upTo>processed) processed=upTo;
+  }
+  function startRec(){
+    rec=new SR(); rec.lang='en-US'; rec.continuous=true; rec.interimResults=true; rec.maxAlternatives=1;
+    rec.onresult=function(e){
+      var words=[]; for(var i=0;i<e.results.length;i++) words=words.concat(Engine.splitWords(e.results[i][0].transcript));
+      var now=Date.now(); for(var j=sessTimes.length;j<words.length;j++) sessTimes[j]=now;
+      sessWords=words;
+      var lastFinal=e.results[e.results.length-1].isFinal;
+      feed(lastFinal? words.length : words.length-2);
+      setStatus('Listening… '+words.slice(-6).join(' '));
+      clearTimeout(flushT); flushT=setTimeout(function(){ feed(sessWords.length); },1200);
+    };
+    rec.onerror=function(e){
+      if(e.error==='not-allowed'||e.error==='service-not-allowed'){ stopListening(); alert('Live Proof needs the microphone and speech recognition.\n\nOn iPad: Settings › Apps › Safari › Microphone → Allow, and make sure Siri (Settings › Siri) is turned on — Safari uses it for speech recognition.'); }
+    };
+    rec.onend=function(){ clearTimeout(flushT); feed(sessWords.length); resetSession(); if(listening) setTimeout(function(){ if(listening) try{ startRec(); }catch(err){} },200); };
+    rec.start();
+  }
+  function startListening(){
+    if(!SR){ alert('Speech recognition is not available in this browser. On the iPad, open Live Proof in Safari.'); return; }
+    if(!tracker){ openPanel('loadPanel'); return; }
+    listening=true; resetSession(); startRec();
+    $('btnListen').textContent='■ Stop'; $('btnListen').className='stop'; setStatus('Listening…');
+    if(navigator.wakeLock) navigator.wakeLock.request('screen').then(function(l){wakeLock=l;}).catch(function(){});
+  }
+  function stopListening(){
+    listening=false; try{ rec && rec.stop(); }catch(e){}
+    $('btnListen').textContent='● Start'; $('btnListen').className='go'; setStatus('Not listening');
+    if(wakeLock){ wakeLock.release().catch(function(){}); wakeLock=null; }
+    save();
+  }
+  $('btnListen').onclick=function(){ listening? stopListening() : startListening(); };
+  document.addEventListener('visibilitychange',function(){
+    if(document.visibilityState==='visible' && listening && navigator.wakeLock) navigator.wakeLock.request('screen').then(function(l){wakeLock=l;}).catch(function(){});
+  });
+
+  load(); applySettings(); render();
+})();
+</script>
+</body>
+</html>
