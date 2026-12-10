@@ -54,6 +54,9 @@
   #text span.f-repeat { background: rgba(230,60,60,.40); opacity: 1; }
   #text span.f-seam { background: rgba(255,165,0,.35); box-shadow: inset 4px 0 0 #ff9f00; opacity: 1; }
   #text span.f-punch { box-shadow: inset 3px 0 0 #7d8fa8; }
+  #text span.f-misread { background: rgba(80,140,255,.38); opacity: 1; }
+  #text span.f-skip { text-decoration: underline wavy #4f8cff; text-decoration-thickness: 2px; text-underline-offset: 6px; opacity: 1; }
+  #text span.f-added { box-shadow: inset 5px 0 0 #4f8cff; opacity: 1; }
   #text span.flash { outline: 3px solid #ff9f00; }
   .empty { font-family: -apple-system, sans-serif; font-size: 18px; line-height: 1.5; color: var(--mute); max-width: 34em; }
   .empty b { color: var(--fg); }
@@ -83,6 +86,7 @@
   .flag.repeat .dot { background: #e74c3c; }
   .flag.seam .dot { background: #ff9f00; }
   .flag.punch .dot { background: #7d8fa8; }
+  .flag.misread .dot, .flag.skip .dot, .flag.added .dot { background: #4f8cff; }
   .flag .body { flex: 1; cursor: pointer; }
   .flag .kind { font-size: 13px; color: var(--mute); }
   .flag .txt { font-family: Georgia, serif; font-size: 17px; margin-top: 2px; }
@@ -120,7 +124,8 @@
   <div id="text">
     <div class="empty">
       <p><b>Live Proof</b> follows along while you read and quietly flags:</p>
-      <p>🔴 <b>Repeats</b>: words you said twice without stopping.<br>
+      <p>🔵 <b>Misreads</b>: a word you said differently, skipped, or added.<br>
+         🔴 <b>Repeats</b>: words you said twice without stopping.<br>
          🟠 <b>Seams to check</b>: punch-ins that restarted in the middle of a phrase.</p>
       <p>Tap <b>Open script</b> to load a PDF or Word file. Tap any word to tell it where you're starting, or type a few words into <b>Find text</b>. Then tap <b>Start</b>.</p>
     </div>
@@ -156,6 +161,8 @@
     </div>
     <label class="row"><span>Punch-in pause<small>A silence at least this long counts as a punch-in. Now: <b id="gapVal"></b> sec</small></span>
       <input type="range" id="gap" min="1.5" max="6" step="0.5"></label>
+    <label class="row"><span>Ignore small words<small>Don't flag misreads or skips of words like “a”, “the” or “and”. Dictation often drops or swaps these even when you read them right.</small></span>
+      <input type="checkbox" id="ignoreSmall"></label>
     <label class="row"><span>Follow along automatically<small>Scrolls to keep your place. Scrolling by hand pauses it for a few seconds.</small></span>
       <input type="checkbox" id="autoscroll"></label>
     <div style="padding:16px 0;display:flex;gap:8px;flex-wrap:wrap">
@@ -200,6 +207,7 @@ const LP = (() => {
     ['write','right'],['hear','here'],['for','four'],['by','buy','bye'],['ok','okay'],['through','thru'],
     ['mr','mister'],['mrs','missus'],['dr','doctor'],['st','saint'],['alright','allright'],['grey','gray'],
     ['towards','toward'],['till','til','until'],['ah','aah'],['oh','o'],['hmm','hm','mm'],['ur','er','uh']];
+  const SMALL = new Set('a an the and or but of to in on at for with from by as is it its was be am are i he she we you they me him her us them his my our your their this that so if than then oh uh um ah er mm'.split(' '));
   const HMAP = new Map(); HOMO.forEach((g, i) => g.forEach(w => HMAP.set(w, i)));
   function lev(a, b, cap) {
     if (Math.abs(a.length - b.length) > cap) return cap + 1;
@@ -231,12 +239,27 @@ const LP = (() => {
     constructor(m, isBreak, opts = {}) {
       this.m = m; this.isBreak = isBreak || (() => false);
       this.punchGap = opts.punchGap || 2.5;
+      this.ignoreSmall = opts.ignoreSmall !== false;
       this.heard = new Array(m.length).fill(null);
       this.out = []; this.setPos(0);
     }
-    setPos(p) { this.p = Math.max(0, Math.min(p | 0, this.m.length)); this.buf = []; this.lastT = null; }
+    setPos(p) { this.p = Math.max(0, Math.min(p | 0, this.m.length)); this.buf = []; this.junk = []; this.lastT = null; this.lastHit = false; }
     take() { const o = this.out; this.out = []; return o; }
-    hit(i, t) { this.heard[i] = t; this.p = i + 1; }
+    hit(i, t) { this.heard[i] = t; this.p = i + 1; this.lastHit = true; }
+    // A reading mistake: script words from..to (inclusive) were misread / skipped,
+    // or heard words were added before script word `from`.
+    miss(kind, from, to, heard) {
+      if (kind === 'added') {
+        if (!heard.length || heard.length > 3) return;      // long stretches are usually chatter, not an added word
+        if (this.ignoreSmall && heard.every(w => SMALL.has(w))) return;
+        this.out.push({ type: 'flag', kind, q: from, p: from, heard: heard.slice() });
+        return;
+      }
+      if (to < from || to - from + 1 > 6) return;            // a big gap is a jump, not a skip
+      const words = this.m.slice(from, to + 1);
+      if (this.ignoreSmall && words.every(w => SMALL.has(w))) return;
+      this.out.push({ type: 'flag', kind, q: from, p: to + 1, heard: heard.slice() });
+    }
     feed(w, t) {
       const punch = this.lastT !== null && t - this.lastT >= this.punchGap;
       this.lastT = t;
@@ -245,7 +268,10 @@ const LP = (() => {
         const m = this.m, p = this.p;
         if (same(w, m[p])) { this.hit(p, t); this.out.push({ type: 'pos', p: this.p }); return; }
         if (w.length >= 4) for (let k = 1; k <= 2; k++) {
-          if (same(w, m[p + k]) && !same(w, m[p - 1])) { this.hit(p + k, t); this.out.push({ type: 'pos', p: this.p }); return; }
+          if (same(w, m[p + k]) && !same(w, m[p - 1])) {
+            this.miss('skip', p, p + k - 1, []);
+            this.hit(p + k, t); this.out.push({ type: 'pos', p: this.p }); return;
+          }
         }
       }
       this.buf.push(it);
@@ -257,6 +283,8 @@ const LP = (() => {
         if (q !== null) { this.apply(q); return; }
         const dropped = this.buf.shift();
         if (dropped.punch && this.buf.length) this.buf[0].punch = true;
+        if (dropped.punch) this.junk = [];
+        this.junk.push(dropped.w); if (this.junk.length > 6) this.junk.shift();
       }
     }
     find(buf) {
@@ -277,22 +305,33 @@ const LP = (() => {
     }
     apply(q) {
       const b = this.buf; this.buf = [];
+      const junk = this.junk; this.junk = [];
       const p = this.p;
       if (b[0].punch && q <= p + 3) {
         this.out.push({ type: 'flag', kind: this.isBreak(q, this.heard) ? 'punch' : 'seam', q, p });
       } else if (q < p) {
         this.out.push({ type: 'flag', kind: 'repeat', q, p });
+      } else if (!b[0].punch && this.lastHit) {
+        // words you said that didn't fit, followed by a jump forward = misread / skip / added
+        if (q > p) this.miss(junk.length ? 'misread' : 'skip', p, q - 1, junk);
+        else if (junk.length) this.miss('added', p, p - 1, junk);
       }
-      let c = q;
+      let c = q, pend = [];
       for (const it of b) {
-        if (same(it.w, this.m[c])) { this.hit(c, it.t); c++; }
-        else if (same(it.w, this.m[c + 1])) { this.hit(c + 1, it.t); c += 2; }
+        if (same(it.w, this.m[c])) {
+          if (pend.length) { this.miss('added', c, c - 1, pend); pend = []; }
+          this.hit(c, it.t); c++;
+        } else if (same(it.w, this.m[c + 1])) {
+          this.miss(pend.length ? 'misread' : 'skip', c, c, pend); pend = [];
+          this.hit(c + 1, it.t); c += 2;
+        } else pend.push(it.w);
       }
+      this.junk = pend;
       this.p = c;
       this.out.push({ type: 'pos', p: this.p });
     }
   }
-  return { tokensOf, same, norm, Engine };
+  return { tokensOf, same, norm, Engine, SMALL };
 })();
 if (typeof module !== 'undefined') module.exports = LP;
 </script>
@@ -312,7 +351,7 @@ if (typeof module !== 'undefined') module.exports = LP;
     get(k, d) { try { const v = localStorage.getItem('lp_' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
     set(k, v) { try { localStorage.setItem('lp_' + k, JSON.stringify(v)); return true; } catch (e) { return false; } }
   };
-  const prefs = Object.assign({ fs: 26, theme: 'dark', gap: 2.5, autoscroll: true, showPunches: false }, store.get('prefs', {}));
+  const prefs = Object.assign({ fs: 26, theme: 'dark', gap: 2.5, autoscroll: true, showPunches: false, ignoreSmall: true }, store.get('prefs', {}));
   const savePrefs = () => store.set('prefs', prefs);
 
   // ---------- script state ----------
@@ -348,7 +387,7 @@ if (typeof module !== 'undefined') module.exports = LP;
       frag.appendChild(pe);
     });
     textEl.replaceChildren(frag);
-    engine = new LP.Engine(mt.map(x => x.n), isBreak, { punchGap: prefs.gap });
+    engine = new LP.Engine(mt.map(x => x.n), isBreak, { punchGap: prefs.gap, ignoreSmall: prefs.ignoreSmall });
     $('#title').textContent = d.title;
     setPosition(pos || 0, true);
     paintFlags();
@@ -395,13 +434,22 @@ if (typeof module !== 'undefined') module.exports = LP;
   }
 
   // ---------- flags ----------
-  const KIND = { repeat: 'Repeated', seam: 'Punch-in seam: check it', punch: 'Punch-in (clean break)' };
+  const KIND = { misread: 'Misread', skip: 'Skipped', added: 'Added word', repeat: 'Repeated', seam: 'Punch-in seam: check it', punch: 'Punch-in (clean break)' };
   function words(dFrom, dTo) { return disp.slice(dFrom, dTo + 1).map(x => x.text).join(' '); }
   function addFlag(e) {
     if (!mt.length) return;
     const q = Math.min(e.q, mt.length - 1);
     let text, d0 = mt[q].d, d1 = d0;
-    if (e.kind === 'repeat') {
+    const heardTxt = (e.heard || []).join(' ');
+    if (e.kind === 'misread') {
+      d1 = mt[Math.max(q, e.p - 1)].d;
+      text = 'Script: “' + words(d0, d1) + '” · Heard: “' + heardTxt + '”';
+    } else if (e.kind === 'skip') {
+      d1 = mt[Math.max(q, e.p - 1)].d;
+      text = 'Skipped: “' + words(d0, d1) + '”';
+    } else if (e.kind === 'added') {
+      text = 'Added “' + heardTxt + '” before “' + words(d0, d0) + '”';
+    } else if (e.kind === 'repeat') {
       d1 = mt[Math.max(q, e.p - 1)].d;
       text = '“' + words(d0, d1) + '”';
     } else {
@@ -413,7 +461,7 @@ if (typeof module !== 'undefined') module.exports = LP;
     saveSoon();
   }
   function paintFlags() {
-    textEl.querySelectorAll('.f-repeat,.f-seam,.f-punch').forEach(el => el.classList.remove('f-repeat', 'f-seam', 'f-punch'));
+    textEl.querySelectorAll('.f-repeat,.f-seam,.f-punch,.f-misread,.f-skip,.f-added').forEach(el => el.classList.remove('f-repeat', 'f-seam', 'f-punch', 'f-misread', 'f-skip', 'f-added'));
     for (const f of flags) {
       if (f.kind === 'punch' && !prefs.showPunches) continue;
       for (let i = f.d0; i <= f.d1 && i < disp.length; i++) disp[i].el.classList.add('f-' + f.kind);
@@ -518,7 +566,7 @@ if (typeof module !== 'undefined') module.exports = LP;
   }
   function commit(all) {
     if (!sess || !engine) return;
-    const upto = all ? sess.tokens.length : sess.tokens.length - 2;
+    const upto = all ? sess.tokens.length : sess.tokens.length - 3; // dictation often corrects the newest words, so wait a beat
     for (let i = sess.done; i < upto; i++) engine.feed(sess.tokens[i], sess.times[i]);
     if (upto > sess.done) sess.done = upto;
     handle(engine.take());
@@ -664,7 +712,8 @@ if (typeof module !== 'undefined') module.exports = LP;
     $('#fs').value = prefs.fs; $('#gap').value = prefs.gap; $('#gapVal').textContent = prefs.gap;
     $('#autoscroll').checked = prefs.autoscroll; $('#showPunches').checked = prefs.showPunches;
     document.querySelectorAll('#theme button').forEach(b => b.classList.toggle('sel', b.dataset.t === prefs.theme));
-    if (engine) engine.punchGap = prefs.gap;
+    $('#ignoreSmall').checked = prefs.ignoreSmall;
+    if (engine) { engine.punchGap = prefs.gap; engine.ignoreSmall = prefs.ignoreSmall; }
   }
 
   // ---------- wiring ----------
@@ -684,6 +733,7 @@ if (typeof module !== 'undefined') module.exports = LP;
   });
   $('#fs').oninput = e => { prefs.fs = +e.target.value; applyPrefs(); savePrefs(); };
   $('#gap').oninput = e => { prefs.gap = +e.target.value; applyPrefs(); savePrefs(); };
+  $('#ignoreSmall').onchange = e => { prefs.ignoreSmall = e.target.checked; applyPrefs(); savePrefs(); };
   $('#autoscroll').onchange = e => { prefs.autoscroll = e.target.checked; savePrefs(); };
   $('#showPunches').onchange = e => { prefs.showPunches = e.target.checked; savePrefs(); paintFlags(); };
   document.querySelectorAll('#theme button').forEach(b => b.onclick = () => { prefs.theme = b.dataset.t; applyPrefs(); savePrefs(); });
