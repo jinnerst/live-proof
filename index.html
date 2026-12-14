@@ -8,7 +8,7 @@
 <meta name="theme-color" content="#121314">
 <title>Live Proofer</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Literata:ital,opsz,wght@0,7..72,400;0,7..72,600;1,7..72,400;1,7..72,600&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
 /* VOICE  calm, booth-quiet tool; nothing moves but the reading line
    IDEA   a teleprompter on a music stand, with a proofer's pencil marks in the margin
@@ -62,6 +62,7 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-vis
 .prompt{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:calc(var(--topH,64px) + 22vh) max(6vw,20px) 70vh}
 .script{max-width:34em;margin:0 auto;font-family:Literata,Georgia,serif;font-size:var(--fs,34px);line-height:var(--lh,1.55)}
 .script p{margin:0 0 .9em}
+.script em{font-style:italic}.script strong{font-weight:600}
 .script p.h{font-weight:600;margin-top:1.2em}
 .w{border-radius:4px;padding:0 .04em;cursor:pointer;transition:color .3s}
 .w.rd{color:var(--dim)}
@@ -240,15 +241,26 @@ function same(h,sw,o){
   if(o.relaxed&&s.length>=6&&h.length>=5&&sim(h,s)>=0.8)return true;
   return false;
 }
+// Italic/bold travel through the script text as invisible markers:
+// \uE000 italic on, \uE001 italic off, \uE002 bold on, \uE003 bold off. Matching ignores them.
+const MK=/[\uE000-\uE003]/g;
+const plain=t=>String(t).replace(MK,'');
+function tidyMarks(t){
+  return String(t).replace(/\uE001(\s*)\uE000/g,'$1').replace(/\uE003(\s*)\uE002/g,'$1')
+    .replace(/\uE000\uE001|\uE002\uE003/g,'')
+    .replace(/([\uE000\uE002]+)\s+/g,' $1').replace(/\s+([\uE001\uE003]+)/g,'$1 ');
+}
 // paragraphs -> display tokens + flat normalized word list
 function buildChapter(paras){
   const disp=[],W=[];let sentStart=true;
   paras.forEach((para,p)=>{
     sentStart=true;
-    for(const t of para.text.split(/\s+/).filter(Boolean)){
+    for(const raw of tidyMarks(para.text).split(/\s+/).filter(Boolean)){
+      const t=plain(raw);
+      if(!t){if(disp.length&&disp[disp.length-1].p===p)disp[disp.length-1].r+=raw;continue}
       const ws=normTok(t),d=disp.length;
       const cap=/^[“"‘'(]*[A-Z]/.test(t)&&!/^[“"‘'(]*I$/.test(t.replace(/[^A-Za-z“"‘'(]/g,''));
-      disp.push({t,p,w0:W.length,w1:W.length+ws.length});
+      disp.push({t,r:raw,p,w0:W.length,w1:W.length+ws.length});
       ws.forEach((w,i)=>W.push({w,d,name:cap&&!sentStart&&i===0}));
       sentStart=/[.!?:]["”’')]*$/.test(t);
     }
@@ -366,7 +378,7 @@ function pagesToText(pages){
   // printers' slug lines and drop caps
   pages=pages.map(ls=>{
     ls=ls.filter(l=>!/\.indd\b|\bTrim Size:/i.test(l.t));
-    for(let i=0;i+1<ls.length;i++)if(/^[A-Z]$/.test(ls[i].t)&&/^[a-z]/.test(ls[i+1].t)){ls[i+1]=Object.assign({},ls[i+1],{t:ls[i].t+ls[i+1].t});ls[i]=null}
+    for(let i=0;i+1<ls.length;i++)if(/^[A-Z]$/.test(ls[i].t)&&/^[a-z]/.test(ls[i+1].t)){ls[i+1]=Object.assign({},ls[i+1],{t:ls[i].t+ls[i+1].t,f:(ls[i].f||ls[i].t)+(ls[i+1].f||ls[i+1].t)});ls[i]=null}
     return ls.filter(Boolean);
   });
   const {toc,last}=findToc(pages);
@@ -411,7 +423,7 @@ function pagesToText(pages){
   pages.forEach(ls=>new Set(ls.map(l=>key(l.t))).forEach(k=>count[k]=(count[k]||0)+1));
   const many=Math.max(3,pages.length*0.25);
   const out=[];let para='',prev=null;
-  const flush=()=>{if(para.trim())out.push(para.trim());para=''};
+  const flush=()=>{if(plain(para).trim())out.push(tidyMarks(para).trim());para=''};
   pages.forEach((ls,p)=>{
     if(starts[p]){flush();starts[p].forEach(t=>out.push('§ '+t));prev=null}
     const xs=ls.map(l=>Math.round(l.x)).sort((a,b)=>a-b),margin=xs[Math.floor(xs.length*0.2)]||0;
@@ -421,15 +433,16 @@ function pagesToText(pages){
       const big=l.h>body*1.12;
       if(!big&&/^[\divxlc.\s]+$/i.test(l.t))continue;               // page numbers
       if(!big&&l.t.length<70&&count[key(l.t)]>=many)continue;        // repeated lines
+      const lf=l.f||l.t;
       if(big){
-        if(prev&&prev.big&&para.length<60){para+=' '+l.t}else{flush();para=l.t}
+        if(prev&&prev.big&&plain(para).length<60){para+=' '+lf}else{flush();para=lf}
         prev={big:true,short:true};continue;
       }
       const indent=l.x>margin+body*0.8;
       const start=!prev||prev.big||indent||(prev.short&&prev.end);
-      if(start){flush();para=l.t}
-      else if(/[A-Za-z]-$/.test(para)&&/^[a-z]/.test(l.t))para=para.slice(0,-1)+l.t;
-      else para+=' '+l.t;
+      if(start){flush();para=lf}
+      else if(/[A-Za-z]-[\uE000-\uE003]*$/.test(para)&&/^[a-z]/.test(l.t))para=para.replace(/-([\uE000-\uE003]*)$/,'$1')+lf;
+      else para+=' '+lf;
       prev={big:false,short:(l.x2-margin)<maxW*0.8,end:/[.?!:"”’)…]$/.test(l.t)};
     }
   });
@@ -485,7 +498,7 @@ function bindSettings(){
 function splitChapters(text){
   const lines=text.replace(/\r/g,'').split(/\n+/).map(s=>s.trim()).filter(Boolean);
   const out=[];let cur=null;
-  const marked=lines.some(s=>/^§ /.test(s));
+  const marked=lines.some(s=>/^§ /.test(plain(s)));
   // Without contents-page markers: a heading is a short line like "Chapter 3", "CHAPTER THREE: The Storm",
   // "Part II", "Prologue". Lines that run on as sentences ("Part of me…") or end in a page number are not.
   const NUM='(\\d{1,3}|[ivxlc]{1,7}|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty[- ]?\\w*|thirty[- ]?\\w*|forty[- ]?\\w*|fifty[- ]?\\w*)';
@@ -499,11 +512,11 @@ function splitChapters(text){
     m=s.match(MAT);return !!m&&okRest(m[3]);
   };
   for(const s of lines){
-    const h=isHead(s),t=s.replace(/^§ /,'');
-    if(h||!cur){cur={title:h?t:'Opening',paras:[]};out.push(cur)}
+    const h=isHead(plain(s)),t=s.replace(/^§ /,'');
+    if(h||!cur){cur={title:h?plain(t):'Opening',paras:[]};out.push(cur)}
     cur.paras.push({text:t,h});
   }
-  const wc=c=>c.paras.reduce((n,p)=>n+p.text.split(/\s+/).length,0);
+  const wc=c=>c.paras.reduce((n,p)=>n+plain(p.text).split(/\s+/).length,0);
   // contents-page entries come through as chapters with almost nothing in them
   const real=marked?out.filter(c=>c.title!=='Opening'||wc(c)>40):out.filter(c=>c.title==='Opening'||wc(c)>40);
   if(real.length===1&&real[0].title==='Opening')real[0].title='Whole script';
@@ -537,8 +550,8 @@ function openChapter(i){
   const saved=store.get(chKey(),null);
   if(saved&&saved.n===W.length){Object.assign(sess,{pos:saved.pos,flags:saved.flags,take:saved.take,unplaced:saved.unplaced||[]});saved.read.forEach(([a,b])=>{for(let k=a;k<b;k++)sess.read[k]=1})}
   live=sess.pos;
-  let html='',p=-1;
-  disp.forEach((d,j)=>{if(d.p!==p){if(p>=0)html+='</p> ';p=d.p;html+=`<p${c.paras[p].h?' class="h"':''}>`}html+=`<span class="w" data-d="${j}">${esc(d.t)}</span> `});
+  let html='',p=-1,st={i:0,b:0};
+  disp.forEach((d,j)=>{if(d.p!==p){if(p>=0)html+='</p> ';p=d.p;st={i:0,b:0};html+=`<p${c.paras[p].h?' class="h"':''}>`}html+=`<span class="w" data-d="${j}">${styled(d.r,st)}</span> `});
   $('script').innerHTML=html+'</p>';
   disp.forEach((d,j)=>paint(j));
   markHere();counts();
@@ -548,6 +561,16 @@ function saveSess(){
   if(!sess)return;const runs=[];let a=-1;
   for(let k=0;k<=sess.read.length;k++){if(k<sess.read.length&&sess.read[k]){if(a<0)a=k}else if(a>=0){runs.push([a,k]);a=-1}}
   store.set(chKey(),{n:W.length,pos:sess.pos,flags:sess.flags,take:sess.take,read:runs,unplaced:sess.unplaced});
+}
+// one word's text with its italic/bold; st carries the state from word to word
+function styled(raw,st){
+  let out='',seg='';
+  const put=()=>{if(!seg)return;let h=esc(seg);if(st.b)h='<strong>'+h+'</strong>';if(st.i)h='<em>'+h+'</em>';out+=h;seg=''};
+  for(const ch of raw){
+    if(ch==='\uE000'||ch==='\uE001'||ch==='\uE002'||ch==='\uE003'){put();if(ch==='\uE000')st.i=1;else if(ch==='\uE001')st.i=0;else if(ch==='\uE002')st.b=1;else st.b=0}
+    else seg+=ch;
+  }
+  put();return out;
 }
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function span(j){return $('script').children.length?document.querySelector(`.w[data-d="${j}"]`):null}
@@ -720,8 +743,8 @@ $('file').onchange=async e=>{
   try{
     let text;
     if(/\.pdf$/i.test(f.name)||f.type==='application/pdf'){$('txt').value='';$('txt').placeholder='Reading the PDF…';text=await readPdf(f)}
-    else if(/\.docx$/i.test(f.name)){await need('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');text=(await mammoth.extractRawText({arrayBuffer:await f.arrayBuffer()})).value}
-    else if(/\.html?$/i.test(f.name)){const doc=new DOMParser().parseFromString(await f.text(),'text/html');doc.querySelectorAll('p,h1,h2,h3,h4,li,br,div').forEach(n=>n.append('\n'));text=doc.body.textContent}
+    else if(/\.docx$/i.test(f.name)){await need('https://cdnjs.cloudflare.com/ajax/libs/mammoth/1.6.0/mammoth.browser.min.js');const html=(await mammoth.convertToHtml({arrayBuffer:await f.arrayBuffer()})).value;text=htmlToScript(new DOMParser().parseFromString(html,'text/html').body)}
+    else if(/\.html?$/i.test(f.name)){text=htmlToScript(new DOMParser().parseFromString(await f.text(),'text/html').body)}
     else text=await f.text();
     $('txt').value=text;
   }catch(x){$('txt').value='';$('txt').placeholder='Couldn\'t read that file. Try saving it as .txt, or copy and paste the text here.'}
@@ -736,18 +759,55 @@ async function readPdf(f){
   catch(x){pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js'}
   const pdf=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,pages=[];
   for(let n=1;n<=pdf.numPages;n++){
-    const tc=await (await pdf.getPage(n)).getTextContent(),lines=[];let cur=null;
+    const page=await pdf.getPage(n),tc=await page.getTextContent(),lines=[];let cur=null;
+    const sty=await fontStyles(page,tc);
+    const close=l=>{if(l&&l.i)l.f+='\uE001';if(l&&l.b)l.f+='\uE003'};
     for(const it of tc.items){
       if(!it.str)continue;
       const x=it.transform[4],y=it.transform[5],h=Math.abs(it.transform[3])||it.height||10;
-      if(!cur||Math.abs(y-cur.y)>h*0.5){cur={y,x,x2:x,t:'',h};lines.push(cur)}
-      if(cur.t&&x-cur.x2>h*0.15&&!/\s$/.test(cur.t)&&!/^\s/.test(it.str))cur.t+=' ';
-      cur.t+=it.str;cur.x2=Math.max(cur.x2,x+it.width);cur.h=Math.max(cur.h,h);
+      if(!cur||Math.abs(y-cur.y)>h*0.5){close(cur);cur={y,x,x2:x,t:'',f:'',h,i:0,b:0};lines.push(cur)}
+      if(cur.t&&x-cur.x2>h*0.15&&!/\s$/.test(cur.t)&&!/^\s/.test(it.str)){cur.t+=' ';cur.f+=' '}
+      const s=it.str.trim()?(sty[it.fontName]||{}):{i:cur.i,b:cur.b};
+      if(!!s.i!==!!cur.i||!!s.b!==!!cur.b){if(cur.i&&!s.i)cur.f+='\uE001';if(cur.b&&!s.b)cur.f+='\uE003';if(s.b&&!cur.b)cur.f+='\uE002';if(s.i&&!cur.i)cur.f+='\uE000';cur.i=s.i?1:0;cur.b=s.b?1:0}
+      cur.t+=it.str;cur.f+=it.str;cur.x2=Math.max(cur.x2,x+it.width);cur.h=Math.max(cur.h,h);
     }
-    pages.push(lines.map(l=>(l.t=l.t.replace(/\s+/g,' ').trim(),l)).filter(l=>l.t));
+    close(cur);
+    pages.push(lines.map(l=>(l.t=l.t.replace(/\s+/g,' ').trim(),l.f=tidyMarks(l.f.replace(/\s+/g,' ')).trim(),l)).filter(l=>l.t));
     if(n%20===0)$('txt').placeholder=`Reading the PDF… page ${n} of ${pdf.numPages}`;
   }
   return pagesToText(pages);
+}
+// Italic/bold from the font names in the PDF ("JansonTextLTStd-Italic", "Minion-Bold"). Coded names stay plain.
+async function fontStyles(page,tc){
+  const out={};
+  try{await page.getOperatorList()}catch(x){return out}
+  for(const id of Object.keys(tc.styles)){
+    let name='';try{const f=page.commonObjs.get(id);name=(f&&f.name)||''}catch(x){}
+    name=name.replace(/^[A-Z]{6}\+/,'');
+    const sfx=(name.match(/[-,]([A-Za-z]+)$/)||['',''])[1];
+    const i=/italic|oblique|kursiv/i.test(name)||/It(MT)?$/.test(sfx);
+    const b=/bold|black|heavy|semibold|demi/i.test(name)||/^(Bd|Sb|Hv|Blk)/.test(sfx);
+    if(i||b)out[id]={i,b};
+  }
+  return out;
+}
+// Word and HTML: keep paragraphs, italic and bold
+function htmlToScript(root){
+  const lines=[];let line='';
+  const block=/^(P|H[1-6]|LI|DIV|BLOCKQUOTE|TR|PRE)$/;
+  const walk=(n,i,b)=>{
+    if(n.nodeType===3){line+=n.nodeValue;return}
+    if(n.nodeType!==1)return;
+    const tag=n.tagName,ni=i||tag==='EM'||tag==='I',nb=b||tag==='STRONG'||tag==='B';
+    if(tag==='BR'){lines.push(line);line='';return}
+    const isB=block.test(tag);if(isB&&plain(line).trim()){lines.push(line);line=''}
+    if(ni&&!i)line+='\uE000';if(nb&&!b)line+='\uE002';
+    n.childNodes.forEach(c=>walk(c,ni,nb));
+    if(nb&&!b)line+='\uE003';if(ni&&!i)line+='\uE001';
+    if(isB){lines.push(line);line=''}
+  };
+  walk(root,false,false);lines.push(line);
+  return lines.map(l=>tidyMarks(l.replace(/\s+/g,' ')).trim()).filter(l=>plain(l).trim()).join('\n\n');
 }
 $('copyRep').onclick=e=>copy(report(),e.target);
 $('csv').onclick=e=>{const b=new Blob([csv()],{type:'text/csv'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=(chapters[ci].title.replace(/[^\w ]+/g,'').trim()||'flags')+' flags.csv';document.body.append(a);a.click();a.remove()};
