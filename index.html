@@ -40,16 +40,22 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-vis
 .sp{flex:1}
 .cnt{font-variant-numeric:tabular-nums}
 .cnt b{color:var(--miss)}
+.prog{position:absolute;left:0;right:0;bottom:-1px;height:4px;background:var(--line)}
+.prog i{display:block;height:100%;width:0;background:var(--here);transition:width .4s}
+.pct{color:var(--ink)}.pct small{font-size:13px;color:var(--soft);margin-left:6px}
+@media (max-width:820px){.pct small{display:none}}
 </style>
 <header class="top" id="top">
   <button class="go" id="go" aria-pressed="false">Start</button>
   <select id="chap" aria-label="Chapter"></select>
   <span class="chip"><span class="dot" id="dot"></span><span id="state">Paused</span></span>
   <span class="chip cnt" id="clock" title="Session time">0:00</span>
+  <span class="chip cnt pct" id="pct" title="How much of this chapter you've read"></span>
   <span class="sp"></span>
   <button id="bFlags" class="cnt">Flags <b id="nFlags">0</b></button>
   <button id="bScript">Script</button>
   <button id="bSet" aria-label="Settings">Settings</button>
+  <div class="prog" role="progressbar" aria-label="Chapter read" aria-valuemin="0" aria-valuemax="100" id="prog"><i id="progI"></i></div>
 </header>
 
 <style>
@@ -498,9 +504,21 @@ function loadText(text,keepCh){
   store.set('script',text);
   chapters=splitChapters(text);
   $('chap').innerHTML=chapters.map((c,i)=>`<option value="${i}">${esc(c.title)}</option>`).join('');
+  chTot=chapters.map(c=>buildChapter(c.paras).W.length);
+  chRead=chapters.map((c,i)=>{const v=store.get(chKey(c),null);return v&&v.n===chTot[i]?v.read.reduce((n,[a,b])=>n+b-a,0):0});
   openChapter(keepCh?Math.min(store.get('ch',0),chapters.length-1):0);
 }
-function chKey(){const c=chapters[ci];let h=0;const s=c.title+c.paras.map(p=>p.text).join('|');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return 'sess.'+h}
+function progress(){
+  if(!sess||!W.length){$('pct').textContent='';$('progI').style.width='0';return}
+  let n=0;for(let k=0;k<sess.read.length;k++)n+=sess.read[k];
+  chRead[ci]=n;
+  const pc=Math.floor(n*100/W.length),T=chTot.reduce((a,b)=>a+b,0),R=chRead.reduce((a,b)=>a+b,0);
+  const pb=T?Math.floor(R*100/T):0;
+  $('progI').style.width=(n*100/W.length)+'%';$('prog').setAttribute('aria-valuenow',pc);
+  $('pct').innerHTML=pc+'%'+(chapters.length>1?'<small>Book '+pb+'%</small>':'');
+}
+let chTot=[],chRead=[];
+function chKey(c){c=c||chapters[ci];let h=0;const s=c.title+c.paras.map(p=>p.text).join('|');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return 'sess.'+h}
 function openChapter(i){
   ci=+i;$('chap').value=ci;store.set('ch',ci);
   const c=chapters[ci];({disp,W}=buildChapter(c.paras));
@@ -540,7 +558,7 @@ function follow(instant){
   const pr=$('prompt'),r=el.getBoundingClientRect(),target=pr.scrollTop+r.top-(pr.clientHeight*0.34);
   if(Math.abs(target-pr.scrollTop)>parseFloat(getComputedStyle(el).fontSize)*0.9)pr.scrollTo({top:target,behavior:instant?'auto':'smooth'});
 }
-function counts(){$('nFlags').textContent=groups(false).length}
+function counts(){$('nFlags').textContent=groups(false).length;progress()}
 
 // ---------- recognition ----------
 function setState(t,on){$('state').textContent=t;$('dot').classList.toggle('live',!!on)}
