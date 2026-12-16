@@ -66,15 +66,15 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-vis
 .script p.h{font-weight:600;margin-top:1.2em}
 .w{border-radius:4px;padding:0 .04em;cursor:pointer;transition:color .3s}
 .w.rd{color:var(--dim)}
-.w.sent{background:color-mix(in srgb,var(--sentC) var(--sentA),var(--bg));padding-right:.28em;margin-right:-.24em}
+.w.sent{background:color-mix(in srgb,var(--sentC) var(--sentA),var(--bg));box-shadow:.28em 0 0 color-mix(in srgb,var(--sentC) var(--sentA),var(--bg))}
 .w.sent{border-radius:0}
-.w.here.sent{background:linear-gradient(var(--hereBg),var(--hereBg)),color-mix(in srgb,var(--sentC) var(--sentA),var(--bg))}
-.w.sent.sE{padding-right:.04em;margin-right:0;border-radius:0 4px 4px 0}
+.w.here.sent{background:linear-gradient(var(--hereBg),var(--hereBg)),color-mix(in srgb,var(--sentC) var(--sentA),var(--bg));box-shadow:0 2px 0 var(--here),.28em 0 0 color-mix(in srgb,var(--sentC) var(--sentA),var(--bg))}
+.w.sent.sE{box-shadow:none;border-radius:0 4px 4px 0}.w.here.sent.sE{box-shadow:0 2px 0 var(--here)}
 .w.here{background:var(--hereBg);box-shadow:0 2px 0 var(--here);color:var(--ink)}
 .w.f-miss{color:var(--miss);text-decoration:line-through 2px;text-decoration-color:var(--miss)}
 .w.f-sub{color:var(--sub);text-decoration:underline wavy;text-decoration-color:var(--sub);text-underline-offset:.18em}
-.w.f-add{box-shadow:inset 3px 0 0 var(--add)}
-.w.f-add::before{content:"‸";color:var(--add);font-weight:600;margin-right:.05em}
+.w.f-add{position:relative;box-shadow:inset 3px 0 0 var(--add)}
+.w.f-add::before{content:"‸";color:var(--add);font-weight:600;position:absolute;left:-.32em;top:-.5em;font-size:.8em;pointer-events:none}
 .hideflags .w.f-miss,.hideflags .w.f-sub{color:inherit;text-decoration:none}
 .hideflags .w.f-add{box-shadow:none}.hideflags .w.f-add::before{content:none}
 .empty{max-width:30em;margin:0 auto;font-size:18px;color:var(--soft)}
