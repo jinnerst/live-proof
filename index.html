@@ -43,7 +43,7 @@ button:focus-visible,select:focus-visible,textarea:focus-visible,input:focus-vis
 .prog{position:absolute;left:0;right:0;bottom:-1px;height:4px;background:var(--line)}
 .prog i{display:block;height:100%;width:0;background:var(--here);transition:width .4s}
 .pct{color:var(--ink)}.pct small{font-size:13px;color:var(--soft);margin-left:6px}
-@media (max-width:820px){.pct small{display:none}}
+.pct .rt{font-size:13px;color:var(--soft);margin-left:8px} @media (max-width:820px){.pct small{display:none}.top select{max-width:20vw}}
 </style>
 <header class="top" id="top">
   <button class="go" id="go" aria-pressed="false">Start</button>
@@ -538,7 +538,7 @@ function progress(){
   const pc=Math.floor(n*100/W.length),T=chTot.reduce((a,b)=>a+b,0),R=chRead.reduce((a,b)=>a+b,0);
   const pb=T?Math.floor(R*100/T):0;
   $('progI').style.width=(n*100/W.length)+'%';$('prog').setAttribute('aria-valuenow',pc);
-  $('pct').innerHTML=pc+'%'+(chapters.length>1?'<small>Book '+pb+'%</small>':'');
+  const mins=Math.max(1,Math.round(disp.length*60/9150));$('pct').innerHTML=pc+'%'+(chapters.length>1?'<small>Book '+pb+'%</small>':'')+'<span class="rt" title="Approximate chapter runtime at 9,150 words per hour">~'+mins+' min</span>';
 }
 let chTot=[],chRead=[];
 function chKey(c){c=c||chapters[ci];let h=0;const s=c.title+c.paras.map(p=>p.text).join('|');for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))|0;return 'sess.'+h}
