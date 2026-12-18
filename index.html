@@ -617,10 +617,10 @@ function counts(){$('nFlags').textContent=groups(false).length;progress()}
 // ---------- recognition ----------
 function setState(t,on){$('state').textContent=t;$('dot').classList.toggle('live',!!on)}
 function startRec(){
-  rec=new SR();seg={};
+  if(rec){const o=rec;rec=null;o.onend=o.onresult=o.onerror=null;try{o.abort()}catch(x){}}const me=new SR();rec=me;seg={};
   rec.lang=S.lang;rec.continuous=true;rec.interimResults=true;rec.maxAlternatives=1;
   rec.onstart=()=>setState('Listening',true);
-  rec.onresult=e=>{
+  rec.onresult=e=>{if(me!==rec)return;
     let interim='';
     for(let i=e.resultIndex;i<e.results.length;i++){
       const r=e.results[i],txt=r[0].transcript,words=txt.trim().split(/\s+/).filter(Boolean),c=seg[i]||0;
@@ -633,7 +633,7 @@ function startRec(){
     if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();setState('Mic blocked');showSupport('Safari was refused the microphone or speech recognition. On the iPad: Settings › Apps › Safari › Microphone → Allow, and make sure Siri & Dictation is turned on. Then reload this page.')}
     else if(e.error==='network')setState('No connection');
   };
-  rec.onend=()=>{if(want){setState('Reconnecting',true);setTimeout(()=>{if(want)try{startRec()}catch(x){}},200)}else setState('Paused')};
+  rec.onend=()=>{if(me!==rec)return;rec=null;if(want&&document.visibilityState==='visible'){setState('Reconnecting',true);setTimeout(()=>{if(want&&!rec)try{startRec()}catch(x){}},200)}else setState(want?'Paused while away':'Paused')};
   try{rec.start()}catch(x){}
 }
 function restart(){try{rec&&rec.abort()}catch(x){}}
@@ -642,7 +642,7 @@ function toggle(){
   if(!chapters.length){openSheet('shScript');return}
   want=!want;
   if(want){if(!clock0){clock0=Date.now();store.set('clock0',clock0)}startRec();lock()}
-  else{try{rec&&rec.stop()}catch(x){}setState('Paused');unlock();onInterim('')}
+  else{const r=rec;try{r&&r.stop()}catch(x){}setTimeout(()=>{if(!want&&r){r.onend=r.onresult=null;try{r.abort()}catch(x){}if(rec===r)rec=null}},1500);setState('Paused');unlock();onInterim('')}
   ui();
 }
 function ui(){const g=$('go');g.textContent=want?'Pause':'Start';g.classList.toggle('on',want);g.setAttribute('aria-pressed',want)}
@@ -666,7 +666,7 @@ function heardLine(t,unplaced,interim){
 }
 async function lock(){try{if(navigator.wakeLock)wl=await navigator.wakeLock.request('screen')}catch(x){}}
 function unlock(){try{wl&&wl.release()}catch(x){}wl=null}
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)lock()});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(want){lock();if(!rec)startRec()}}else if(rec){const o=rec;rec=null;o.onend=o.onresult=o.onerror=null;try{o.abort()}catch(x){}if(want)setState('Paused while away')}});window.addEventListener('pagehide',()=>{if(rec)try{rec.abort()}catch(x){}});
 setInterval(()=>{if(!clock0){$('clock').textContent='0:00';return}const s=Math.floor((Date.now()-clock0)/1000);$('clock').textContent=fmt(s)},1000);
 function fmt(s){const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(s%60).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`}
 
